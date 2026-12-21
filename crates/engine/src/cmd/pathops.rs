@@ -154,7 +154,7 @@ pub fn specs() -> Vec<CommandSpec> {
             offset_path
         ),
         cmd!(
-            cut_border::ID,
+            "object.path.cutBorder",
             "Cut Border…",
             ["Object", "Path"],
             None,

@@ -11,7 +11,7 @@ use vectorcraft_doc::{Appearance, Node, NodeId, Paint};
 use super::{each_leaf, join_param, length_given, node_path, number_given, offset_leaf, selected_roots, unite_in_runs};
 use crate::cmd::{EngineError, Result, Session, bad, text_param};
 
-pub(super) const ID: &str = "object.path.cutBorder";
+const ID: &str = "object.path.cutBorder";
 
 /// How far out the border lies unless told otherwise: 0.06 in.
 const OFFSET: f64 = 0.06 * 72.0;
@@ -61,10 +61,7 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     if !(offset > 0.0 && offset <= 1e5) {
         return Err(bad(ID, "`offset` must be more than 0"));
     }
-    let join = match p.get("joins") {
-        None | Some(Value::Null) => po::Join::Miter,
-        Some(_) => join_param(p, "joins", ID)?,
-    };
+    let join = join_param(p, "joins", ID)?;
     let miter = number_given(p, "miterLimit", ID)?.unwrap_or(4.0).clamp(1.0, 500.0);
     let color = match text_param(p, "color", ID)? {
         None => Color::from_hex("#ff0000"),
