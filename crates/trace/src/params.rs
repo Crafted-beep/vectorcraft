@@ -257,7 +257,7 @@ pub fn preset(name: &str) -> Option<TraceParams> {
         "16 colors" => color(16, 50.0, 50.0, 8, Method::Abutting),
         "shades of gray" => TraceParams { mode: Mode::Grayscale, colors: 8, paths: 50.0, corners: 50.0, noise: 15, method: Method::Overlapping, ..d },
         "black and white logo" => bw(128, 50.0, 75.0, 5, true),
-        "sketched art" => bw(150, 50.0, 50.0, 20, false),
+        "sketched art" => bw(128, 50.0, 50.0, 20, false),
         "silhouettes" => bw(200, 50.0, 50.0, 90, false),
         "line art" => bw(128, 50.0, 75.0, 20, false),
         "technical drawing" => bw(128, 50.0, 100.0, 1, true),
