@@ -374,6 +374,7 @@ pub(super) const ALLOWED: &[&str] = &[
     "object.objectsOnPath.selectMember",
     "object.path.addAnchorPoints",
     "object.path.cleanUp",
+    "object.path.cutBorder",
     "object.path.divideObjectsBelow",
     "object.path.offsetPath",
     "object.path.outlineStroke",

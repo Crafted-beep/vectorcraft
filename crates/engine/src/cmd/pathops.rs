@@ -2,6 +2,8 @@
 //! `craft-pathops`: Offset Path, Outline Stroke, Simplify, Add Anchor Points, Split Into Grid,
 //! Clean Up and Divide Objects Below.
 
+mod cut_border;
+
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -150,6 +152,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{offset: pt (negative insets), joins?: \"miter\"|\"round\"|\"bevel\", miterLimit?: 4} → {ids} (new objects above the originals)",
             can_offset_path,
             offset_path
+        ),
+        cmd!(
+            cut_border::ID,
+            "Cut Border",
+            ["Object", "Path"],
+            None,
+            "{offset?: pt or a length such as \"0.06 in\" (0.06 in; more than 0), joins?: \"miter\" (default)|\"round\"|\"bevel\", miterLimit?: 4, color?: \"#rrggbb\" (\"#ff0000\")} one outline around each separate piece of the selected paths, `offset` out from it: pieces that meet once offset share an outline, and holes are left out. Unfilled 0.25 pt strokes above the art, for laser and blade cutting; strokes and live type are not measured → {ids, pieces}",
+            can_offset_path,
+            cut_border::run
         ),
         cmd!(
             "object.path.simplify",
