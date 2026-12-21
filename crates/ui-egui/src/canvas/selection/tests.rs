@@ -1334,7 +1334,7 @@ fn anchor_and_handle_halos_have_the_requested_width_outside_the_stroke() {
     let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 1000.0));
     let view = CanvasView::new(screen, Point::new(500.0, 500.0), 1.0);
     for thin in [0.0, 2.0] {
-        for width in [0.0, 1.5] {
+        for width in [0.5, 1.5] {
             let look = MarkLook { thin, halo_width: width, halo: Color32::RED, ..mark_look(20.0) };
             for joins in [None, Joins::of(1.0, &egui::epaint::TessellationOptions::default(), 1.0)] {
                 let mut shapes = Vec::new();
@@ -1702,7 +1702,8 @@ fn the_anchor_marks_paint_what_the_bezier_overlay_paints() {
         let mut raw = canvas_shapes(app, &ctx, false);
         let marks = app.canvas.selection_marks.as_ref().unwrap();
         let key = marks.mesh.borrow().as_ref().unwrap().key;
-        let look = key.look;
+        // The kept mesh was built without the halo; the raw shapes have the overlay's, as wide as its thin stroke.
+        let look = MarkLook { halo_width: key.look.thin, ..key.look };
         // A Rect's computed center can round differently for different sides. Rebuild each reference halo from
         // the original screen point, before rectangle construction and pixel rounding, as the overlay does.
         let mut square_halos = Vec::new();

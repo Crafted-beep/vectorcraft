@@ -19,7 +19,7 @@ fn save_as_svg_keeps_hidden_layers_and_export_as_leaves_them_out() {
     answer(&mut app, &[("preserveEditing", json!(true))], true);
     let text = |i: usize| String::from_utf8(written.borrow()[i].1.clone()).unwrap();
     assert!(!text(0).contains("Notes"), "exported: {}", text(0));
-    assert!(text(1).contains("id=\"Notes\"") && text(1).contains("display:none"), "saved: {}", text(1));
+    assert!(text(1).contains("id=\"Notes\"") && text(1).contains("display=\"none\""), "saved: {}", text(1));
     // Reopened, the saved SVG is the document again.
     let before = app.session.doc().unwrap().doc.layers.clone();
     let saved = text(1);

@@ -1133,8 +1133,10 @@ mod preview_document_tests {
             crate::menus::invoke(&mut app, "object.path.cutBorder", json!({}));
             assert_eq!(count(&app), before, "the menu item opens the dialog first");
             set(&mut app, "addTab", json!(tab));
-            set(&mut app, "tab", json!(30.0));
-            set(&mut app, "hole", json!(12.0));
+            if tab {
+                set(&mut app, "tab", json!(30.0));
+                set(&mut app, "hole", json!(12.0));
+            }
             assert!(confirm(&mut app));
             assert_eq!(count(&app), before + added);
             if tab {
