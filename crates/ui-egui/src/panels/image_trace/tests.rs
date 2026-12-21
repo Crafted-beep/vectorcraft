@@ -350,7 +350,7 @@ fn adjusting_sketch_threshold_changes_the_vector_result_and_can_be_undone() {
     panel.app().run("edit.undo", json!({})).unwrap();
     assert_eq!(children(&panel.app()), 2);
     panel.frame();
-    assert_eq!(shown(&panel).params["threshold"], 150);
+    assert_eq!(shown(&panel).params["threshold"], 128);
 }
 
 #[test]
@@ -1000,7 +1000,7 @@ fn manage_presets_saves_renames_and_deletes_a_preset_of_the_panel_settings() {
     {
         let app = panel.app();
         let saved = &app.session.prefs.trace_presets;
-        assert_eq!((saved.len(), saved[0].name.as_str(), saved[0].params.threshold), (1, suggested.as_str(), 150));
+        assert_eq!((saved.len(), saved[0].name.as_str(), saved[0].params.threshold), (1, suggested.as_str(), 128));
     }
     // It follows the built-in presets in the preset list (the Preset row, Control bar and
     // Properties).

@@ -1293,7 +1293,7 @@ mod tests {
         app.run("text.create", json!({"x": 10, "y": 60, "text": "Grüße €"})).unwrap();
         start(&mut app, Mode::Export, "/tmp/tiny.svg", false);
         // A first export outlines type; this one checks live type.
-        set(&mut app, "outlineText", json!(false));
+        set(&mut app, "outlineText", json!("false"));
         set(&mut app, "profile", json!("tiny12"));
         set(&mut app, "encoding", json!("latin1"));
         set(&mut app, "showCode", json!(true));
