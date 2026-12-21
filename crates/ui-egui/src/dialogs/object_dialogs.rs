@@ -83,6 +83,7 @@ pub(crate) fn open_from_menu(app: &mut VectorcraftApp, id: &str) -> bool {
         "path.average" => path_ops::open(app, PathOp::Average),
         "path.averageJoin" => path_ops::open(app, PathOp::AverageJoin),
         "object.path.offsetPath" => path_ops::open(app, PathOp::OffsetPath),
+        "object.path.cutBorder" => path_ops::open(app, PathOp::CutBorder),
         "object.path.splitIntoGrid" => path_ops::open_split(app),
         "object.path.simplify" if path_ops::retained_simplify(app) => path_ops::open(app, PathOp::Simplify),
         "object.path.simplify" => simplify_slider::open(app, StripKind::Simplify),

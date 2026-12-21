@@ -1057,10 +1057,11 @@ fn a_shortcut_on_export_selection_opens_export_for_screens() {
 }
 
 /// Commands whose menu item opens a slider or a dialog before anything changes.
-const MENU_DIALOG_COMMANDS: [&str; 12] = [
+const MENU_DIALOG_COMMANDS: [&str; 13] = [
     "object.path.smooth",
     "object.path.simplify",
     "object.path.offsetPath",
+    "object.path.cutBorder",
     "object.move",
     "object.rotate",
     "object.scale",

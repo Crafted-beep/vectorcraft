@@ -51,8 +51,16 @@ const MITER_LIMITS: (f64, f64) = (1.0, 500.0);
 pub(crate) const SIMPLIFY_KEY: SaveKey = SaveKey::new("vectorcraft_dialogs.simplify");
 /// The Offset Path values confirmed last.
 pub(crate) const OFFSET_KEY: SaveKey = SaveKey::new("vectorcraft_dialogs.offset_path");
+/// The Cut Border values confirmed last.
+pub(crate) const CUT_BORDER_KEY: SaveKey = SaveKey::new("vectorcraft_dialogs.cut_border");
 /// The Average & Join anchor confirmed last.
 pub(crate) const JOIN_KEY: SaveKey = SaveKey::new("vectorcraft_dialogs.average_join");
+
+/// Cut Border's offset when the dialog first opens, in points: 0.06 in.
+const BORDER_OFFSET: f64 = 4.32;
+/// The diameters of Cut Border's keyring tab and its hole when the dialog first opens, in points: 0.27 in and 0.09 in.
+const BORDER_TAB: f64 = 19.44;
+const BORDER_HOLE: f64 = 6.48;
 
 /// The key of Split Into Grid's command and dialog.
 const SPLIT_COMMAND: &str = "object.path.splitIntoGrid";
@@ -68,6 +76,8 @@ pub(crate) enum PathOp {
     AverageJoin,
     /// Object › Path › Offset Path.
     OffsetPath,
+    /// Object › Path › Cut Border.
+    CutBorder,
     /// Object › Path › Simplify.
     Simplify,
 }
@@ -78,6 +88,7 @@ impl PathOp {
             PathOp::Average => tl!("Average"),
             PathOp::AverageJoin => tl!("Average & Join"),
             PathOp::OffsetPath => tl!("Offset Path"),
+            PathOp::CutBorder => tl!("Cut Border"),
             PathOp::Simplify => tl!("Simplify"),
         }
     }
@@ -88,13 +99,14 @@ impl PathOp {
             PathOp::Average => "path.average",
             PathOp::AverageJoin => "path.averageJoin",
             PathOp::OffsetPath => "object.path.offsetPath",
+            PathOp::CutBorder => "object.path.cutBorder",
             PathOp::Simplify => "object.path.simplify",
         }
     }
 
     /// Whether the dialog previews on the canvas.
     fn previews(self) -> bool {
-        matches!(self, PathOp::OffsetPath | PathOp::Simplify)
+        matches!(self, PathOp::OffsetPath | PathOp::CutBorder | PathOp::Simplify)
     }
 
     /// The fields the dialog opens with, before remembered values.
@@ -103,6 +115,10 @@ impl PathOp {
             PathOp::Average => json!({"axis": "both"}),
             PathOp::AverageJoin => json!({"to": "corner"}),
             PathOp::OffsetPath => json!({"offset": 10.0, "joins": "miter", "miterLimit": 4.0}),
+            PathOp::CutBorder => json!({
+                "offset": BORDER_OFFSET, "joins": "miter", "miterLimit": 4.0, "color": "#ff0000",
+                "addTab": false, "tab": BORDER_TAB, "hole": BORDER_HOLE,
+            }),
             PathOp::Simplify => json!({}),
         };
         match v {
@@ -198,6 +214,21 @@ fn command(op: PathOp, f: &DialogFields) -> (&'static str, Value) {
             "joins": f.text("joins").unwrap_or("miter"),
             "miterLimit": f.number("miterLimit").unwrap_or(4.0),
         }),
+        PathOp::CutBorder => {
+            let mut params = json!({
+                "offset": f.number("offset").unwrap_or(BORDER_OFFSET),
+                "joins": f.text("joins").unwrap_or("miter"),
+                "miterLimit": f.number("miterLimit").unwrap_or(4.0),
+            });
+            if let Some(color) = form::json_of(&[], f).remove("color") {
+                params["color"] = color;
+            }
+            if f.bool("addTab").unwrap_or(false) {
+                params["tab"] = json!(f.number("tab").unwrap_or(BORDER_TAB));
+                params["hole"] = json!(f.number("hole").unwrap_or(BORDER_HOLE));
+            }
+            params
+        }
         PathOp::Simplify => {
             let turn = 180.0 - f.number("angleThreshold").unwrap_or(ANGLE_THRESHOLD).clamp(0.0, 180.0);
             json!({
@@ -349,6 +380,27 @@ fn join_rows() -> Vec<Param> {
     vec![Param::new("to", crate::i18n::tr_ctx(crate::i18n::current(), "anchor", "Points:"), ParamKind::radio(options, Some("corner".into())))]
 }
 
+/// Cut Border's rows: Offset Path's, the line's color, and a keyring tab with its hole.
+fn border_rows(lengths: LengthUnits) -> Vec<Param> {
+    let joins = [("miter", tl!("Miter")), ("round", tl!("Round")), ("bevel", tl!("Bevel"))];
+    let joins = joins.into_iter().map(|(v, l)| (v.to_owned(), l.into())).collect();
+    let length = |key: &str, label: &'static str, v: f64| {
+        Param::number(key, label, v, 1.0, 3).bounds(Some(0.0), None).length(lengths).step_arrows(StepArrows::Leading)
+    };
+    vec![
+        length("offset", tl!("Offset"), BORDER_OFFSET),
+        Param::new("joins", tl!("Joins"), ParamKind::choice(joins, Some("miter".to_owned()))),
+        Param::number("miterLimit", tl!("Miter Limit"), 4.0, 1.0, 3)
+            .bounds(Some(MITER_LIMITS.0), Some(MITER_LIMITS.1))
+            .step_arrows(StepArrows::Leading)
+            .enabled_when("joins", "miter"),
+        Param::new("color", tl!("Color"), ParamKind::color(Some([1.0, 0.0, 0.0]))),
+        Param::new("addTab", tl!("Add Keyring Tab"), ParamKind::bool(false)),
+        length("tab", tl!("Tab Diameter"), BORDER_TAB).enabled_when("addTab", true),
+        length("hole", tl!("Hole Diameter"), BORDER_HOLE).enabled_when("addTab", true),
+    ]
+}
+
 fn rows(op: PathOp, opening: &Map<String, Value>, lengths: LengthUnits) -> Vec<Param> {
     match op {
         PathOp::Average => form::grid_params("average", opening, lengths),
@@ -362,6 +414,7 @@ fn rows(op: PathOp, opening: &Map<String, Value>, lengths: LengthUnits) -> Vec<P
                 if row.key == "miterLimit" { row.bounds(Some(MITER_LIMITS.0), Some(MITER_LIMITS.1)) } else { row }
             })
             .collect(),
+        PathOp::CutBorder => border_rows(lengths),
         PathOp::Simplify => simplify_rows(lengths, DEFAULT_TOLERANCE),
     }
 }
@@ -444,6 +497,7 @@ pub(crate) fn open(app: &mut VectorcraftApp, op: PathOp) {
         PathOp::Average => None,
         PathOp::AverageJoin => Some(JOIN_KEY),
         PathOp::OffsetPath => Some(OFFSET_KEY),
+        PathOp::CutBorder => Some(CUT_BORDER_KEY),
         PathOp::Simplify => Some(SIMPLIFY_KEY),
     };
     open_dialog(app, op, fields, remember);
@@ -497,7 +551,7 @@ fn open_dialog(app: &mut VectorcraftApp, op: PathOp, fields: DialogFields, remem
                     result.fields.bool("retain").unwrap_or(false).then(|| ParamDialog::remembered(&rows(op, &Map::new(), lengths), &result.fields));
                 set_saved_value(&ctx, &SIMPLIFY_KEY, kept);
             }
-            PathOp::AverageJoin | PathOp::OffsetPath => result.remember(&ctx),
+            PathOp::AverageJoin | PathOp::OffsetPath | PathOp::CutBorder => result.remember(&ctx),
             PathOp::Average => {}
         }
         Ok(())
@@ -1065,6 +1119,30 @@ mod preview_document_tests {
         assert!(original_paths(&app).is_empty(), "Show Original leaves the other drawing's canvas alone");
         assert!(cancel(&mut app));
         assert!(app.session.in_interaction(), "Cancel leaves the other drawing's edit in progress");
+    }
+
+    /// OK draws the border alone, and with Add Keyring Tab the tab's hole of the size typed too.
+    #[test]
+    fn cut_border_draws_the_tab_only_when_asked() {
+        for (tab, added) in [(false, 1), (true, 2)] {
+            let mut app = app();
+            app.run("shape.rectangle", json!({"x": 100, "y": 100, "width": 100, "height": 60})).unwrap();
+            app.run("select.all", json!({})).unwrap();
+            let count = |app: &VectorcraftApp| app.session.doc().unwrap().doc.layers[0].children().unwrap().len();
+            let before = count(&app);
+            crate::menus::invoke(&mut app, "object.path.cutBorder", json!({}));
+            assert_eq!(count(&app), before, "the menu item opens the dialog first");
+            set(&mut app, "addTab", json!(tab));
+            set(&mut app, "tab", json!(30.0));
+            set(&mut app, "hole", json!(12.0));
+            assert!(confirm(&mut app));
+            assert_eq!(count(&app), before + added);
+            if tab {
+                let doc = &app.session.doc().unwrap().doc;
+                let hole = doc.layers[0].children().unwrap().iter().find(|n| n.name.as_deref() == Some("Keyring Hole")).unwrap();
+                assert!((hole.geometric_bounds().unwrap().width() - 12.0).abs() < 0.01);
+            }
+        }
     }
 
     #[test]

@@ -155,7 +155,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             cut_border::ID,
-            "Cut Border",
+            "Cut Border…",
             ["Object", "Path"],
             None,
             "{offset?: pt or a length such as \"0.06 in\" (0.06 in; more than 0), joins?: \"miter\" (default)|\"round\"|\"bevel\", miterLimit?: 4, color?: \"#rrggbb\" (\"#ff0000\"), tab?: diameter of a keyring tab at the top middle of each piece (none), hole?: diameter of its hole (a third of the tab)} one outline around each separate piece of the selected paths, `offset` out from it: pieces that meet once offset share an outline, and holes are left out. Unfilled 0.25 pt strokes above the art, for laser and blade cutting; strokes and live type are not measured → {ids, holes, pieces}",
