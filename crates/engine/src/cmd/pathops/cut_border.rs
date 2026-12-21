@@ -5,8 +5,8 @@
 use craft_geom::{FillRule, PathData, Point, Rect, kurbo, shapes};
 use craft_pathops as po;
 use serde_json::{Value, json};
-use vectorcraft_color::Color;
-use vectorcraft_doc::{Appearance, Node, NodeId, Paint};
+use vectorcraft_color::{Color, Paint};
+use vectorcraft_doc::{Appearance, Node, NodeId};
 
 use super::{each_leaf, join_param, length_given, node_path, number_given, offset_leaf, selected_roots, unite_in_runs};
 use crate::cmd::{EngineError, Result, Session, bad, text_param};
