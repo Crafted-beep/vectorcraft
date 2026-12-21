@@ -165,7 +165,7 @@ mod tests {
         for id in r["ids"].as_array().unwrap() {
             let n = doc.node(NodeId(id.as_u64().unwrap())).unwrap();
             assert_eq!(node_path(n).unwrap().0.subpaths.len(), 1);
-            assert!(matches!(n.appearance.fill().map(|f| f.paint()), None | Some(Paint::None)));
+            assert!(matches!(n.appearance.fill().map(|f| &f.paint), None | Some(Paint::None)));
         }
         s.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(*s.doc().unwrap().doc, *before);
