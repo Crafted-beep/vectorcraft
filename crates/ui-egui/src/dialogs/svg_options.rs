@@ -90,6 +90,20 @@ pub(super) fn first_use() -> Map<String, Value> {
     m
 }
 
+/// What a first Export As SVG starts from, over [`first_use`]: a file laser cutters and CAD programs
+/// read at its real size. The size is written in the document's own unit (inches for a document in
+/// points or pixels, which have no physical SVG unit), type is outlined, since such programs skip
+/// live text, and colors are plain attributes rather than a style sheet. The document keeps its type.
+fn first_export(unit: vectorcraft_doc::Unit) -> [(&'static str, Value); 4] {
+    use vectorcraft_doc::Unit;
+    let units = match unit.svg_unit() {
+        Some(Unit::Millimeters) => "mm",
+        Some(Unit::Centimeters) => "cm",
+        _ => "in",
+    };
+    [("responsive", json!(false)), ("units", json!(units)), ("outlineText", json!(true)), ("styling", json!("presentation"))]
+}
+
 /// Open SVG Options for `mode`, filled with the options used last (a save starts from the ones
 /// the document was last saved with). `path`: where a save goes.
 pub fn open(app: &mut VectorcraftApp, mode: Mode, path: Option<&str>) {
@@ -107,6 +121,13 @@ pub(crate) fn open_with_suggestion(app: &mut VectorcraftApp, mode: Mode, path: O
     // Fonts start from Document Setup → Type → Export.
     if app.session.active().is_some_and(|st| st.doc.setup.export_text == vectorcraft_doc::ExportText::Appearance) {
         fields.insert("outlineText".into(), json!(true));
+    }
+    // Choices already remembered win, whichever they are.
+    if mode == Mode::Export
+        && app.ui.svg_options.as_object().is_none_or(Map::is_empty)
+        && let Some(st) = app.session.active()
+    {
+        fields.extend(first_export(st.doc.units).map(|(k, v)| (k.to_string(), v)));
     }
     // Only options saved with an SVG format are SVG options.
     let saved = app
@@ -718,12 +739,31 @@ mod tests {
         assert_eq!(kind(&app), None);
         let svg = text(&written, 0);
         assert_eq!(written.borrow()[0].0, "/tmp/out.svg");
-        assert!(svg.contains("<style>") && !svg.contains(" width=\"120\""), "{svg}");
+        assert!(!svg.contains("<style>"), "{svg}");
         assert_eq!(app.ui.svg_options["decimals"], 1);
         assert!(app.ui.svg_options.get("range").is_none(), "the range belongs to the document");
         // Next time the dialog starts from these choices.
         start(&mut app, Mode::Export, "/tmp/out.svg", false);
         assert_eq!(fields(&app).number("decimals"), Some(1.0));
+    }
+
+    /// A first export opens at its real size in laser and CAD programs, whatever the document's unit.
+    #[test]
+    fn a_first_svg_export_keeps_the_real_size() {
+        for (unit, size) in [
+            ("inches", "width=\"19in\" height=\"12in\""),
+            ("pixels", "width=\"19in\" height=\"12in\""),
+            ("millimeters", "width=\"482.6mm\" height=\"304.8mm\""),
+        ] {
+            let (mut app, written) = app();
+            app.run("file.new", json!({"width": 1368, "height": 864})).unwrap();
+            app.run("document.setUnits", json!({"units": unit})).unwrap();
+            app.run("shape.rectangle", json!({"x": 72, "y": 72, "width": 72, "height": 72})).unwrap();
+            start(&mut app, Mode::Export, "/tmp/laser.svg", false);
+            confirm(&mut app);
+            let svg = text(&written, 0);
+            assert!(svg.contains(size) && svg.contains("viewBox=\"0 0 1368 864\""), "{unit}: {svg}");
+        }
     }
 
     #[test]
