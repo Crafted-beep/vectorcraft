@@ -19,6 +19,25 @@ fn blank() -> VectorcraftApp {
     app
 }
 
+/// The canvas draws no halo ring around the anchors, so close anchors don't hide the art between them.
+#[test]
+fn the_canvas_leaves_out_the_halo_rings() {
+    let (mut app, _) = scene();
+    app.select_tool("directSelection");
+    assert!(!marks(&app).halo);
+    let count = |halo_width: f32| {
+        let shown = marks(&app);
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 1000.0));
+        let view = CanvasView::new(rect, Point::new(500.0, 500.0), 1.0);
+        let mut shapes = vec![];
+        for set in mark_sets(&shown) {
+            mark_shapes(&mut shapes, &set, &view, rect, &MarkLook { halo_width, ..mark_look(20.0) }, None);
+        }
+        shapes.len()
+    };
+    assert!(count(0.0) < count(1.0), "no ring shape is painted without a width");
+}
+
 /// By default art selected whole shows its outline alone under the Selection tool, and its anchors under Direct
 /// Selection; a lone anchor, which has no outline, always shows.
 #[test]
@@ -1673,6 +1692,8 @@ fn the_anchor_marks_paint_what_the_bezier_overlay_paints() {
     let compare = |app: &mut VectorcraftApp, case: &str, extra_marks: usize, change: &dyn Fn(&mut Anchors)| {
         canvas_frame(app, &ctx, vec![]);
         if let Some(marks) = app.canvas.selection_marks.as_mut() {
+            // The overlay always draws the halo.
+            marks.anchors.halo = true;
             change(&mut marks.anchors);
         }
         let overlay = canvas_shapes(app, &ctx, true);
@@ -1855,6 +1876,8 @@ fn a_corner_that_turns_back_draws_no_spike_when_selected() {
     let check = |app: &mut VectorcraftApp, case: &str, change: &dyn Fn(&mut Anchors)| {
         canvas_frame(app, &ctx, vec![]);
         if let Some(marks) = app.canvas.selection_marks.as_mut() {
+            // The overlay always draws the halo.
+            marks.anchors.halo = true;
             change(&mut marks.anchors);
         }
         let shapes = canvas_shapes(app, &ctx, false);

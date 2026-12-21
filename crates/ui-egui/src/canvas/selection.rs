@@ -81,6 +81,9 @@ pub(super) struct Anchors {
     pub segment_mark: SegmentMark,
     /// The user's anchor size and handle style.
     pub options: PathOptionsSettings,
+    /// Whether a ring in the theme's halo color surrounds each mark. The canvas leaves it out: on art with many
+    /// points the rings run together and hide it.
+    pub halo: bool,
 }
 
 /// The dots of the selection: where each is, in document units, and its layer colour.
@@ -300,6 +303,7 @@ pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_poin
         handles: if prefs.show_handles_multiple_anchors { HandlesShown::Selected } else { HandlesShown::OneAnchor },
         segment_mark: SegmentMark::Line,
         options: path_options(prefs, tool),
+        halo: false,
     };
     // `outlines` strokes each selected path once; the anchors layer adds no line of its own over it, only the selected
     // segment's.
@@ -999,7 +1003,7 @@ impl Component for AnchorMarks<'_> {
             fill: cx.resolve(&style.fill).egui(),
             edge: style.edge.egui(),
             halo: style.halo.egui(),
-            halo_width: style.halo_width,
+            halo_width: if self.anchors.halo { style.halo_width } else { 0.0 },
             anchor: style.anchor,
             large: style.large,
             thin: style.thin,
@@ -1185,7 +1189,9 @@ fn mark_shapes(out: &mut Vec<Shape>, set: &MarkSet<'_>, view: &CanvasView, rect:
             }
         };
         // The halo ring under the mark, just outside its edge.
-        out.push(shape(halo_side(side, circle, look), look.halo, Stroke::NONE));
+        if look.halo_width > 0.0 {
+            out.push(shape(halo_side(side, circle, look), look.halo, Stroke::NONE));
+        }
         let shape = |fill: Color32, stroke: Stroke| shape(side, fill, stroke);
         if Joins::join(joins, edge) {
             out.push(shape(fill, edge));
