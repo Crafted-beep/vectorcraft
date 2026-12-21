@@ -1,12 +1,12 @@
 //! Object › Path › Cut Border: one outline around each separate piece of the selected art, a set
 //! distance out from it, for cutting the art out with a laser or a blade. It does in one undo step
-//! what Offset Path, Unite and deleting the holes by hand do.
+//! what Offset Path, Unite and deleting the holes by hand do. It can add a keyring tab to each piece.
 
-use craft_geom::{FillRule, PathData};
+use craft_geom::{FillRule, PathData, Point, Rect, kurbo, shapes};
 use craft_pathops as po;
 use serde_json::{Value, json};
 use vectorcraft_color::Color;
-use vectorcraft_doc::{Appearance, Node, Paint};
+use vectorcraft_doc::{Appearance, Node, NodeId, Paint};
 
 use super::{each_leaf, join_param, length_given, node_path, number_given, offset_leaf, selected_roots, unite_in_runs};
 use crate::cmd::{EngineError, Result, Session, bad, text_param};
@@ -34,6 +34,28 @@ fn without_holes(path: &PathData) -> std::result::Result<PathData, po::PathOpsEr
     unite_in_runs(&filled, po::DEFAULT_PRECISION)
 }
 
+/// The circle of `diameter` around `c`.
+fn circle(c: Point, diameter: f64) -> PathData {
+    shapes::ellipse(Rect::from_center_size(c, (diameter, diameter)))
+}
+
+/// `piece` with a round tab at the middle of its top, and the hole in the tab. The hole rests on the
+/// outline, so it takes nothing from the art and the tab reaches well into the piece.
+fn with_tab(piece: PathData, tab: f64, hole: f64) -> std::result::Result<(PathData, Option<PathData>), po::PathOpsError> {
+    let Some(b) = piece.bounds() else { return Ok((piece, None)) };
+    let x = b.center().x;
+    let down = kurbo::Line::new((x, b.y0 - 1.0), (x, b.y1 + 1.0));
+    let top = piece
+        .to_bezpath()
+        .segments()
+        .flat_map(|seg| seg.intersect_line(down))
+        .map(|hit| down.p0.y + (down.p1.y - down.p0.y) * hit.line_t)
+        .fold(f64::INFINITY, f64::min);
+    let c = Point::new(x, if top.is_finite() { top } else { b.y0 } - hole / 2.0);
+    let joined = unite_in_runs(&[(&piece, FillRule::NonZero), (&circle(c, tab), FillRule::NonZero)], po::DEFAULT_PRECISION)?;
+    Ok((without_holes(&joined)?, Some(circle(c, hole))))
+}
+
 pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let offset = length_given(p, "offset", ID)?.unwrap_or(OFFSET);
     if !(offset > 0.0 && offset <= 1e5) {
@@ -49,8 +71,21 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
         Some(c) => Color::from_hex(c),
     }
     .ok_or_else(|| bad(ID, "`color` must be #rrggbb"))?;
+    let tab = length_given(p, "tab", ID)?;
+    let hole = length_given(p, "hole", ID)?;
+    let tab = match (tab, hole) {
+        (None, None) => None,
+        (None, Some(_)) => return Err(bad(ID, "`hole` needs `tab`")),
+        (Some(t), h) => {
+            let h = h.unwrap_or(t / 3.0);
+            if !(h > 0.0 && h < t && t <= 1e5) {
+                return Err(bad(ID, "`hole` must be more than 0 and smaller than `tab`"));
+            }
+            Some((t, h))
+        }
+    };
     let roots = selected_roots(s)?;
-    let ids = s.edit("Cut Border", |d, sel| {
+    let (ids, holes) = s.edit("Cut Border", |d, sel| {
         let mut art = vec![];
         for n in roots.iter().filter_map(|id| d.node(*id)) {
             each_leaf(n, &mut |l| {
@@ -74,19 +109,32 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(EngineError::Other("Cut Border: select filled shapes; expand a trace and create outlines from type first".into()));
         };
         let style = Appearance::basic(Paint::None, Paint::solid(color), WIDTH);
-        let mut pieces = vec![];
+        let (mut nodes, mut ids, mut holes) = (vec![], vec![], vec![]);
         for sp in border.subpaths {
+            let piece = PathData::single(sp);
+            let (outline, hole) = match tab {
+                Some((tab, hole)) => with_tab(piece, tab, hole).map_err(failed)?,
+                None => (piece, None),
+            };
             let id = d.alloc_id();
-            let mut n = Node::path(id, PathData::single(sp), style.clone());
+            let mut n = Node::path(id, outline, style.clone());
             n.name = Some("Cut Border".into());
-            pieces.push(n);
+            nodes.push(n);
+            ids.push(id);
+            if let Some(hole) = hole {
+                let id = d.alloc_id();
+                let mut n = Node::path(id, hole, style.clone());
+                n.name = Some("Keyring Hole".into());
+                nodes.push(n);
+                holes.push(id);
+            }
         }
-        let ids: Vec<_> = pieces.iter().map(|n| n.id).collect();
-        d.insert_beside(vec![(back, pieces)], false)?;
-        sel.set(ids.iter().copied());
-        Ok(ids)
+        d.insert_beside(vec![(back, nodes)], false)?;
+        sel.set(ids.iter().chain(&holes).copied());
+        Ok((ids, holes))
     })?;
-    Ok(json!({ "ids": ids.iter().map(|id| id.0).collect::<Vec<_>>(), "pieces": ids.len() }))
+    let list = |v: &[NodeId]| v.iter().map(|id| id.0).collect::<Vec<_>>();
+    Ok(json!({ "ids": list(&ids), "holes": list(&holes), "pieces": ids.len() }))
 }
 
 #[cfg(test)]
@@ -118,7 +166,7 @@ mod tests {
         assert_eq!(r["pieces"], 2, "{r}");
         let doc = &s.doc().unwrap().doc;
         for id in r["ids"].as_array().unwrap() {
-            let n = doc.node(vectorcraft_doc::NodeId(id.as_u64().unwrap())).unwrap();
+            let n = doc.node(NodeId(id.as_u64().unwrap())).unwrap();
             assert_eq!(node_path(n).unwrap().0.subpaths.len(), 1);
             assert!(matches!(n.appearance.fill().map(|f| f.paint()), None | Some(Paint::None)));
         }
@@ -133,8 +181,29 @@ mod tests {
         boxes(&mut s, &[(100., 100., 72., 72.)]);
         let r = s.execute(ID, &json!({"offset": "0.06 in"})).unwrap();
         let doc = &s.doc().unwrap().doc;
-        let n = doc.node(vectorcraft_doc::NodeId(r["ids"][0].as_u64().unwrap())).unwrap();
+        let n = doc.node(NodeId(r["ids"][0].as_u64().unwrap())).unwrap();
         let b = node_path(n).unwrap().0.bounds().unwrap();
         assert!((b.width() - (72.0 + 2.0 * 4.32)).abs() < 0.01 && (b.x0 - (100.0 - 4.32)).abs() < 0.01, "{b:?}");
+    }
+
+    /// A tab joins the outline into one shape that sticks out above it, and its hole lies inside the
+    /// tab and clear of the art, also where the top of the piece dips in the middle.
+    #[test]
+    fn a_tab_joins_the_border_and_its_hole_clears_the_art() {
+        let mut s = new();
+        // A U: the middle of its top lies far below the ends.
+        boxes(&mut s, &[(100., 100., 20., 72.), (160., 100., 20., 72.), (100., 140., 80., 32.)]);
+        let plain = s.execute(ID, &json!({})).unwrap();
+        let bounds =
+            |s: &Session, id: &Value| node_path(s.doc().unwrap().doc.node(NodeId(id.as_u64().unwrap())).unwrap()).unwrap().0.bounds().unwrap();
+        let (left, right) = (bounds(&s, &plain["ids"][0]).x0, bounds(&s, &plain["ids"][0]).x1);
+        s.execute("edit.undo", &json!({})).unwrap();
+        s.execute("select.all", &json!({})).unwrap();
+        let r = s.execute(ID, &json!({"tab": 90, "hole": 12})).unwrap();
+        assert_eq!((r["pieces"].as_u64(), r["holes"].as_array().unwrap().len()), (Some(1), 1), "{r}");
+        let (b, h) = (bounds(&s, &r["ids"][0]), bounds(&s, &r["holes"][0]));
+        assert!(b.y0 < h.y0 && h.y1 < 140.0 && h.x0 > left && h.x1 < right, "{b:?} {h:?}");
+        assert!((h.width() - 12.0).abs() < 0.01, "{h:?}");
+        assert!(s.execute(ID, &json!({"tab": 10, "hole": 10})).is_err());
     }
 }
