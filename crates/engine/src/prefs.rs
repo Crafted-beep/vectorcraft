@@ -260,6 +260,9 @@ pub struct Prefs {
     /// corner. Shift overrides this with perpendicular bending. Off (the default), they move with the drag.
     pub reshape_keeps_handle_angles: bool,
     pub anchor_size: u32,
+    /// Selection & Anchor Display › Show Anchors with the Selection Tool (off by default): off, art selected whole
+    /// shows its outline alone under the Selection tool; the tools that edit anchors show them either way.
+    pub show_anchors_with_selection_tool: bool,
     pub handle_style: String,
     pub highlight_anchors_on_hover: bool,
     /// Selection & Anchor Display › Highlight Nearest Scissors Cut Point (off by default): while
@@ -875,6 +878,7 @@ impl Default for Prefs {
             move_locked_with_artboard: false,
             reshape_keeps_handle_angles: false,
             anchor_size: 3,
+            show_anchors_with_selection_tool: false,
             handle_style: s("solid"),
             highlight_anchors_on_hover: true,
             highlight_nearest_scissors_cut: false,

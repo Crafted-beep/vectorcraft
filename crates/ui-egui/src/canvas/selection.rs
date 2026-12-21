@@ -283,12 +283,14 @@ fn grid_path(key: u64, points: impl Iterator<Item = Point>, color: Color32) -> E
 /// anchors, for a selected segment, and for a path selected whole when `tool` drags handles
 /// ([`vectorcraft_tools::catalog::edits_anchors`]); every other path goes to [`Anchors::plain`], whose anchors show
 /// without handles. `tool_points` is whether the tool draws its own points (the Curvature tool while it draws), which
-/// leaves nothing here. `tool` is the tool whose marks show ([`super::shown_tool`]). Nothing when the selection has
+/// leaves nothing here. Under the Selection tool a path selected whole shows no anchors unless Selection & Anchor
+/// Display › Show Anchors with the Selection Tool is on. `tool` is the tool whose marks show ([`super::shown_tool`]). Nothing when the selection has
 /// too many points to mark ([`too_many_to_mark`]), and nothing during Halftone Preview.
 pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_points: bool) -> Anchors {
     let curvature = tool == "curvature";
     let drags_handles = vectorcraft_tools::catalog::edits_anchors(tool);
     let prefs = &app.session.prefs;
+    let outline_only = tool == "selection" && !prefs.show_anchors_with_selection_tool;
     let mut out = Anchors {
         paths: vec![],
         selection: PathSelection::default(),
@@ -334,6 +336,10 @@ pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_poin
             // The handles the tools drag ([`vectorcraft_tools::direct`]'s `handle_anchors`): a partial selection's, a
             // selected segment's, and those of a path selected itself under a tool that edits anchors.
             if partial.is_none() && segments.is_none() && !(drags_handles && c.id == *id) {
+                // A lone anchor has no outline to show it is selected.
+                if outline_only && path.anchors().nth(1).is_some() {
+                    return;
+                }
                 out.plain.push(edit_path(c.id.0, path, color));
                 plain.push((c.id.0, path.anchors().map(|(si, ai, _)| KnotRef::new(si, ai)).collect()));
                 return;
@@ -1535,7 +1541,7 @@ fn view_key(app: &VectorcraftApp, st: &DocState, tool: &str, tool_points: bool) 
     let hides = ViewHides::of(app);
     (st.uid, hides.templates, hides.guides, hidden(app), tool, tool_points).hash(&mut h);
     let prefs = &app.session.prefs;
-    (prefs.anchor_size, prefs.show_handles_multiple_anchors, prefs.handle_style.as_str()).hash(&mut h);
+    (prefs.anchor_size, prefs.show_anchors_with_selection_tool, prefs.show_handles_multiple_anchors, prefs.handle_style.as_str()).hash(&mut h);
     h.finish()
 }
 

@@ -19,6 +19,7 @@ mod cmd_drag_snapping;
 mod color_contrast;
 mod compound_attributes;
 mod copy_direct_selection;
+mod cut_border;
 mod delete_path_pieces;
 mod dimensions;
 mod direct_handle_mirror;

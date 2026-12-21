@@ -257,6 +257,10 @@ pub(crate) const DESCRIPTIONS: &[(&str, &str)] = &[
         "When you drag a curved segment, both of its handles keep their directions and only change length; a handle pushed through its anchor makes that anchor a corner. Shift-drag overrides this and bends perpendicular to the chord, which can change both handle directions.",
     ),
     ("anchorSize", "The size of anchor points and direction handle ends on the canvas; larger anchors can also be picked from farther away."),
+    (
+        "showAnchorsWithSelectionTool",
+        "Off, the Selection tool shows only the outline of selected art; the anchors still show with Direct Selection and the pen tools.",
+    ),
     ("handleStyle", "Draws the ends of direction handles as solid dots, hollow dots or larger solid dots."),
     ("highlightAnchorsOnHover", "With the Direct Selection tool, the anchor under the pointer is highlighted."),
     (

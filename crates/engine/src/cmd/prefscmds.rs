@@ -223,6 +223,13 @@ pub const PREF_SPECS: &[PrefSpec] = &[
     p!("reshapeKeepsHandleAngles", "Selection & Anchor Display", "Selection", "Keep Handle Angles When Reshaping Segments", bool),
     p!("anchorSize", "Selection & Anchor Display", "Anchor Points, Handle, and Bounding Box Display", "Anchor Size", int(1, 7)),
     p!(
+        "showAnchorsWithSelectionTool",
+        "Selection & Anchor Display",
+        "Anchor Points, Handle, and Bounding Box Display",
+        "Show Anchors with the Selection Tool",
+        bool
+    ),
+    p!(
         "handleStyle",
         "Selection & Anchor Display",
         "Anchor Points, Handle, and Bounding Box Display",

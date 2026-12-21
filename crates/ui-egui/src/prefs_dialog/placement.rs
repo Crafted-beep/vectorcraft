@@ -139,6 +139,7 @@ pub(super) const PREF_PLACEMENT: &[Page] = &[
                 "Anchor Points, Handles, and Bounding Box Display",
                 &[
                     "anchorSize",
+                    "showAnchorsWithSelectionTool",
                     "handleStyle",
                     "highlightAnchorsOnHover",
                     "highlightNearestScissorsCut",

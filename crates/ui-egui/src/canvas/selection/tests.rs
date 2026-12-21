@@ -14,7 +14,30 @@ fn id_of(made: &serde_json::Value) -> NodeId {
 fn blank() -> VectorcraftApp {
     let mut app = VectorcraftApp::new(Session::new(), Default::default());
     app.run("file.new", json!({"width": 400, "height": 300})).unwrap();
+    // The tests below check how anchors look and update under every tool, the Selection tool included.
+    app.session.prefs.show_anchors_with_selection_tool = true;
     app
+}
+
+/// By default art selected whole shows its outline alone under the Selection tool, and its anchors under Direct
+/// Selection; a lone anchor, which has no outline, always shows.
+#[test]
+fn the_selection_tool_shows_the_outline_without_anchors_unless_asked() {
+    let (mut app, _) = scene();
+    app.session.prefs.show_anchors_with_selection_tool = false;
+    app.select_tool("selection");
+    assert!(shown_paths(&marks(&app)).is_empty());
+    assert!(!seen(&app).is_empty(), "the outline still shows what is selected");
+    app.select_tool("directSelection");
+    assert!(!shown_paths(&marks(&app)).is_empty());
+    app.select_tool("selection");
+    app.session.prefs.show_anchors_with_selection_tool = true;
+    assert!(!shown_paths(&marks(&app)).is_empty());
+
+    app.session.prefs.show_anchors_with_selection_tool = false;
+    let dot = id_of(&app.run("path.create", json!({"d": "M300 40"})).unwrap());
+    app.run("select.set", json!({"ids": [dot.0]})).unwrap();
+    assert_eq!(shown_paths(&marks(&app)).len(), 1);
 }
 
 /// A curve with handles, a live rectangle, a group, point type and a symbol instance, all selected.
