@@ -70,10 +70,12 @@ impl Runtime {
 #[cfg(not(target_arch = "wasm32"))]
 const STARTUP_CHECK_PASSES: u8 = 3;
 
+/// This fork never updates itself, whatever its identity: the releases the updater offers are
+/// storytold's, and installing one replaces the fork's own changes.
 #[cfg(not(target_arch = "wasm32"))]
 impl Default for Runtime {
     fn default() -> Self {
-        Self::for_identity(crate::os_window::identity())
+        Self { allowed: false, ..Self::for_identity(crate::os_window::identity()) }
     }
 }
 
@@ -118,14 +120,17 @@ pub(crate) fn check(app: &mut VectorcraftApp) -> Result<Value, String> {
         app.updates_rt.startup_done = true;
         let Some(updater) = app.updates_rt.updater() else {
             // A nightly's updates are the Launcher's: say so, rather than offer a stable release
-            // that would install over the profile this build has to stay inside.
+            // that would install over the profile this build has to stay inside. Any other build is
+            // the fork's, which an official release would replace.
+            let message = if app_updates_allowed_for(crate::os_window::identity()) {
+                tl!("This is a custom build of VectorCraft. It does not update itself, because an official release would replace its changes.")
+            } else {
+                tl!("VectorCraft Nightly's updates come from ArtCraft Launcher.")
+            };
             dialogs.with(|h| {
                 // One notice is enough: a second Check while it is open shows nothing new.
                 if !h.is_open::<HostedAlert>() {
-                    h.open(HostedAlert::new(Alert::new(
-                        tl!("VectorCraft Updates").to_string(),
-                        tl!("VectorCraft Nightly's updates come from ArtCraft Launcher.").to_string(),
-                    )));
+                    h.open(HostedAlert::new(Alert::new(tl!("VectorCraft Updates").to_string(), message.to_string())));
                 }
             });
             return Ok(Value::Null);
@@ -395,6 +400,8 @@ mod tests {
             Ok(None)
         }));
         let mut app = VectorcraftApp::new(Session::new(), crate::Services::default());
+        // The checks run in a build that may update, which this fork's own runtime is not.
+        app.updates_rt = Runtime::for_identity(crate::os_window::LaunchIdentity::Stable);
         app.updates_rt.updater = Some(updater);
         (app, signal)
     }
@@ -678,6 +685,24 @@ mod tests {
         // Asked to check, it says who manages its updates instead of asking about a release.
         check(&mut app).unwrap();
         assert!(app.dialogs().unwrap().with(|h| h.is_open::<HostedAlert>()), "the check names ArtCraft Launcher");
+    }
+
+    /// The app as it starts keeps no updater, so no official release installs over this fork: not
+    /// from the check at start, and not from Check for Updates, which says why.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn this_build_never_replaces_itself_with_an_official_release() {
+        let mut app = VectorcraftApp::new(Session::new(), crate::Services::default());
+        app.set_startup_update_check(true);
+        let ctx = crate::unsaved::ready_for_test(&mut app);
+        for _ in 0..(STARTUP_CHECK_PASSES * 2) {
+            tick(&mut app, &ctx);
+            frame_drawn(&mut app, &ctx);
+        }
+        assert!(app.updates_rt.updater.is_none(), "the check at start built an updater");
+        check(&mut app).unwrap();
+        assert!(app.updates_rt.updater.is_none(), "Check for Updates built an updater");
+        assert!(app.dialogs().unwrap().with(|h| h.is_open::<HostedAlert>()), "the check says why it does nothing");
     }
 
     #[test]
