@@ -7,7 +7,10 @@
 //! takes the nearest one, and the bracket a press would take draws thicker under the pointer. In
 //! the Selection tool, which loads text from ports, the nearer of a bracket and a text port takes a
 //! press (and the highlight); Direct Selection has no ports, so a bracket within reach always takes
-//! it there. With more than 10,000 type on a path objects selected, they neither draw nor hit-test
+//! it there. Dragging a port moves the type too, with the Selection tool and the Type tools: the in
+//! port moves the start bracket and the out port the end one, or, round a closed path with no end
+//! bracket placed (both ports then sit by the start), either slides the type. A click on a port does
+//! what it did without the drag ([`BracketDrag::port`]). With more than 10,000 type on a path objects selected, they neither draw nor hit-test
 //! any bracket. With Smart Guides › Angle Ticks for Type on a Path on (off by default) and Smart
 //! Guides on, dragging a bracket of type on a circle or an ellipse shows the pie widgets' angle
 //! ticks around the path and snaps the bracket to a tick within Snapping Tolerance
@@ -21,10 +24,11 @@ use vectorcraft_doc::{NodeId, NodeKind, TextKind};
 use crate::angle_ticks::{Oval, TICK_DEG, reaches, turn};
 use crate::{Action, Overlay, PointerEvent, ToolContext};
 
-/// How far a bracket reaches (screen px): up from the path on the type's side, down across it,
+/// How far a bracket reaches (screen px): up from the path on the type's side, down across it, long
+/// there, clear of the type, so that it is easy to see and grab,
 /// and the foot of the start and end brackets along the path, into the type's span.
 const UP_PX: f64 = 14.0;
-const DOWN_PX: f64 = 4.0;
+const DOWN_PX: f64 = 36.0;
 const FOOT_PX: f64 = 4.0;
 /// How far past the path (screen px) the centre bracket goes before the type flips.
 const FLIP_PX: f64 = 6.0;
@@ -265,6 +269,12 @@ pub fn over_bracket(cx: &ToolContext, p: Point) -> bool {
     bracket_distance(cx, p).is_some_and(|d| crate::text::port_near(cx, p).is_none_or(|(_, _, port)| d <= port))
 }
 
+/// Is `p` over a port of the selected type on a path, which drags the type along it
+/// ([`BracketDrag::port`])?
+pub fn over_port(cx: &ToolContext, p: Point) -> bool {
+    !too_many(cx) && crate::text::port_at(cx, p).is_some_and(|(id, _)| Brackets::of_node(cx, id).is_some())
+}
+
 /// The brackets of the selected type on a path, in their layer's colour: the one under `hover`
 /// thicker (the caller passes only a hover that would take the bracket), or the one `drag` moves.
 pub fn overlays(cx: &ToolContext, hover: Option<Point>, drag: Option<&BracketDrag>) -> Vec<Overlay> {
@@ -306,6 +316,11 @@ pub struct BracketDrag {
     start: Point,
     /// Where the press was along the path (a fraction of its length).
     grab: f64,
+    /// How far (a fraction of the path's length) the dragged start or end bracket stands past the
+    /// press: 0 for a press on the bracket itself, which goes to the pointer.
+    offset: f64,
+    /// The port pressed, when the press was on one: its frame, and whether it is the in port.
+    port: Option<(NodeId, bool)>,
     began: bool,
     /// The circle or ellipse the path draws and its ticks on the path (None inside when it draws
     /// neither), measured at the first drag update with Angle Ticks for Type on a Path on; None
@@ -334,7 +349,35 @@ impl BracketDrag {
         }
         let (brackets, which, _) = bracket_at(cx, ev.pos)?;
         let grab = brackets.fraction_at(ev.pos)?;
-        Some(Self { brackets, which, start: ev.pos, grab, began: false, fit: None, angle: None })
+        Some(Self { brackets, which, start: ev.pos, grab, offset: 0.0, port: None, began: false, fit: None, angle: None })
+    }
+
+    /// Start a drag when the press `ev` is on a port of the selected type on a path.
+    pub fn port(cx: &ToolContext, ev: &PointerEvent) -> Option<Self> {
+        if too_many(cx) {
+            return None;
+        }
+        let (id, port) = crate::text::port_at(cx, ev.pos)?;
+        let brackets = Brackets::of_node(cx, id)?;
+        let grab = brackets.fraction_at(ev.pos)?;
+        let input = port == crate::text::Port::In;
+        let closed = brackets.arc.is_closed();
+        let which = match port {
+            _ if closed && !brackets.end_set => Bracket::Centre,
+            crate::text::Port::In => Bracket::Start,
+            crate::text::Port::Out => Bracket::End,
+        };
+        let mut offset = brackets.at(which) - grab;
+        if closed {
+            offset -= offset.round();
+        }
+        Some(Self { brackets, which, start: ev.pos, grab, offset, port: Some((id, input)), began: false, fit: None, angle: None })
+    }
+
+    /// The port a press that has not moved was on (its frame, and whether it is the in port): the
+    /// release is a click on it.
+    pub fn clicked_port(&self) -> Option<(NodeId, bool)> {
+        self.port.filter(|_| !self.began)
     }
 
     pub fn drag(&mut self, cx: &ToolContext, p: Point, cmd: bool) -> Vec<Action> {
@@ -346,9 +389,16 @@ impl BracketDrag {
             self.began = true;
             out.push(Action::Begin("Move Type on a Path".into()));
         }
-        let Some(u) = self.brackets.fraction_at(p) else { return out };
+        let Some(pointer) = self.brackets.fraction_at(p) else { return out };
+        let u = match self.which {
+            Bracket::Centre => pointer,
+            Bracket::Start | Bracket::End if self.brackets.arc.is_closed() => (pointer + self.offset).rem_euclid(1.0),
+            Bracket::Start | Bracket::End => (pointer + self.offset).clamp(0.0, 1.0),
+        };
         let placed = self.snapped(cx, p, u);
-        out.push(Action::Preview("type.pathOptions".into(), self.params(cx, p, u, placed, cmd)));
+        // The ports lie on the path, where a drag along it strays across: it only slides the type.
+        let slide = cmd || self.port.is_some();
+        out.push(Action::Preview("type.pathOptions".into(), self.params(cx, p, pointer, placed, slide)));
         out
     }
 
@@ -1113,5 +1163,69 @@ mod tests {
         direct.pointer(&cx, &down);
         let out = direct.pointer(&cx, &PointerEvent::new(PointerKind::Drag, q.x + 30.0, q.y));
         assert!(out.iter().any(|a| matches!(a, Action::Preview(c, _) if c == "type.pathOptions")), "{out:?}");
+    }
+
+    /// Dragging a port moves the type along its path by as much as the pointer goes, with the
+    /// Selection tool and the Type tool: round a closed path with no end bracket placed either port
+    /// slides the start, never flips and places no end; with one placed, each port moves its own
+    /// bracket. The Type tool goes on editing.
+    #[test]
+    fn dragging_a_port_moves_the_type_along_its_path() {
+        use crate::text::{Port, TypeTool, port_centre};
+        let near = |v: &Value, want: f64| v.as_f64().is_some_and(|x| (x - want).abs() < 0.01);
+        for end in [None, Some(0.6)] {
+            let (d, id) = doc_with_circle_type(end, false);
+            let s = selected(id);
+            let p = paint();
+            let cx = cx(&d, &s, &p);
+            let Some(NodeKind::Text(t)) = d.node(id).map(|n| &n.kind) else { panic!("not text") };
+            for port in [Port::In, Port::Out] {
+                let from = port_centre(t, port, 1.0).unwrap();
+                // A quarter of the way round (clockwise on the page), ending inside the circle.
+                let v = from - Point::new(300.0, 300.0);
+                let to = Point::new(300.0, 300.0) + Vec2::new(-v.y, v.x) * 0.8;
+                let mut typing = TypeTool::new("type");
+                typing.set_option("textSelection", &json!({"editing": id.0, "anchor": 0, "caret": 2}));
+                for tool in [&mut crate::select::SelectionTool::default() as &mut dyn Tool, &mut typing] {
+                    assert!(tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, from.x, from.y)).is_empty());
+                    let out = tool.pointer(&cx, &PointerEvent::new(PointerKind::Drag, to.x, to.y));
+                    let m = preview(&out);
+                    match (end, port) {
+                        (None, _) => assert!(near(&m["start"], 0.35) && m.get("end").is_none(), "{port:?}: {m}"),
+                        (Some(_), Port::In) => assert!(near(&m["start"], 0.35) && m.get("end").is_none(), "{port:?}: {m}"),
+                        (Some(_), Port::Out) => assert!(near(&m["end"], 0.85) && m.get("start").is_none(), "{port:?}: {m}"),
+                    }
+                    assert!(m.get("flip").is_none(), "{m}");
+                    assert_eq!(tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, to.x, to.y)), vec![Action::Commit]);
+                }
+                assert_eq!(typing.options()["editing"], json!(id.0));
+            }
+        }
+    }
+
+    /// A click on a port still loads the Selection tool with the text, and Escape during a drag of a
+    /// port with the Type tool puts the type back without ending the editing.
+    #[test]
+    fn a_port_still_takes_a_click_and_escape_cancels_its_drag() {
+        use crate::text::{Port, TypeTool, port_centre};
+        let (d, id) = doc_with_path_type();
+        let s = selected(id);
+        let p = paint();
+        let cx = cx(&d, &s, &p);
+        let Some(NodeKind::Text(t)) = d.node(id).map(|n| &n.kind) else { panic!("not text") };
+        let at = port_centre(t, Port::In, 1.0).unwrap();
+        let ev = |kind, dx: f64| PointerEvent::new(kind, at.x + dx, at.y);
+        let mut select = crate::select::SelectionTool::default();
+        select.pointer(&cx, &ev(PointerKind::Down, 0.0));
+        assert!(select.pointer(&cx, &ev(PointerKind::Up, 0.0)).is_empty());
+        assert_eq!(select.cursor(&cx, Point::new(600.0, 600.0), Mods::default()), Cursor::LoadedText);
+
+        let mut typing = TypeTool::new("type");
+        typing.set_option("textSelection", &json!({"editing": id.0, "anchor": 0, "caret": 2}));
+        typing.pointer(&cx, &ev(PointerKind::Down, 0.0));
+        typing.pointer(&cx, &ev(PointerKind::Drag, 40.0));
+        assert_eq!(typing.key(&cx, crate::ToolKey::Escape, Mods::default()), vec![Action::Cancel]);
+        assert!(typing.pointer(&cx, &ev(PointerKind::Up, 40.0)).is_empty());
+        assert_eq!(typing.options()["editing"], json!(id.0));
     }
 }

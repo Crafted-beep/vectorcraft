@@ -2424,9 +2424,14 @@ impl Tool for SelectionTool {
                 self.state = State::Bracket(b);
                 out
             }
-            (PointerKind::Up, State::Bracket(b)) => {
-                self.state = State::Idle;
-                released(b, released_away, |b| b.drag(cx, p, m.cmd), BracketDrag::finish)
+            (PointerKind::Up, State::Bracket(mut b)) => {
+                let mut out = if released_away { b.drag(cx, p, m.cmd) } else { vec![] };
+                self.state = match b.clicked_port() {
+                    Some((from, before)) => State::Loaded { from, before, press: None },
+                    None => State::Idle,
+                };
+                out.extend(b.finish());
+                out
             }
             (PointerKind::Up, State::Moving { began, deselect, key, exclude, .. }) => {
                 self.release_move(cx, PatternMode::of(ev), began, deselect, key, exclude)
@@ -3119,6 +3124,13 @@ impl SelectionTool {
     fn press_widgets(&mut self, cx: &ToolContext, ev: &PointerEvent, p: Point) -> Option<Vec<Action>> {
         // 0. A port of selected area type or type on a path: the pointer takes its text,
         // to thread on from the out port or back from the in port.
+        // Type on a path's ports also drag: the text is taken at a release that has not moved.
+        if !over_bracket(cx, p)
+            && let Some(b) = BracketDrag::port(cx, ev)
+        {
+            self.state = State::Bracket(b);
+            return Some(vec![]);
+        }
         if let Some((from, port)) = crate::text::port_at(cx, p).filter(|_| !over_bracket(cx, p)) {
             self.state = State::Loaded { from, before: port == crate::text::Port::In, press: None };
             return Some(vec![]);

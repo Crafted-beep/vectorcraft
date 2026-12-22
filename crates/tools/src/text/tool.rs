@@ -4,6 +4,7 @@ use super::{
     Action, BezPath, Cursor, DrawingSelection, HoverTarget, Mode, Mods, NodeId, Overlay, Point, PointerEvent, PointerKind, Preedit, Range, Rect,
     Shape, SurroundingUnit, TextKind, TextRun, Tool, ToolContext, ToolKey, TypeFragment, TypeTool, Value, edit, json,
 };
+use crate::pathtype::BracketDrag;
 
 /// The `copy` option's copied type: a list of text runs, or a [`TypeFragment`].
 fn copy_option(v: &Value) -> Option<TypeFragment> {
@@ -12,6 +13,75 @@ fn copy_option(v: &Value) -> Option<TypeFragment> {
         return Some(TypeFragment { runs, ..Default::default() });
     }
     serde_json::from_value(v.clone()).ok()
+}
+
+impl TypeTool {
+    /// The button went down anywhere but on a port of type on a path: the caret goes into the type
+    /// there, or the press starts new type.
+    fn press_down(&mut self, cx: &ToolContext, ev: &PointerEvent) -> Vec<Action> {
+        let before = super::BeforePress {
+            editing: self.editing,
+            fresh: self.fresh,
+            before_new: self.before_new.clone(),
+            caret: self.caret,
+            anchor: self.anchor,
+        };
+        if let Some(byte) = self.hit_edited(cx, ev.pos) {
+            let same = self.clicks.0.is_some_and(|q| (q - ev.pos).hypot() <= cx.tol(4.0));
+            let n = if same { self.clicks.1 + 1 } else { 1 };
+            self.clicks = (Some(ev.pos), n);
+            self.before_press = Some(before);
+            let out = self.move_to(byte, ev.mods.shift);
+            self.goal_x = None;
+            if n >= 3 {
+                self.select_word_or_para(cx, true);
+                self.clicks.1 = 0;
+            } else {
+                self.selecting = true;
+            }
+            return out;
+        }
+        self.clicks = (None, 0);
+        // A press on other type edits it from there, so a drag selects its text at once,
+        // as it does in the type being edited. While the question about its fonts is open,
+        // the press does nothing more, and the edit in progress goes on.
+        if let Some(out) = self.edit_at(cx, ev.pos) {
+            if self.pending_edit.is_some() {
+                return out;
+            }
+            self.selecting = true;
+            self.before_press = Some(before);
+            return out;
+        }
+        self.press = Some((ev.pos, self.snap.press(cx, ev.pos, self.editing.as_slice(), None)));
+        self.held = Some(self.acting(ev.mods));
+        self.drag = None;
+        vec![]
+    }
+
+    /// What a key does while a press is held that it belongs to, else None. While a port of type on
+    /// a path is held, Escape puts the type back and the other keys wait. Escape during a press that
+    /// would make type cancels it: the release makes none, and type being edited stays in editing.
+    fn key_in_press(&mut self, key: ToolKey) -> Option<Vec<Action>> {
+        if self.port_drag.is_some() {
+            return Some(if key == ToolKey::Escape { self.cancel_port_drag() } else { vec![] });
+        }
+        if key != ToolKey::Escape || self.press.is_none() {
+            return None;
+        }
+        (self.press, self.held, self.drag) = (None, None, None);
+        self.before_press = None;
+        self.snap.clear();
+        Some(vec![])
+    }
+
+    /// Forget a press on a port; a drag that has moved the type puts it back.
+    fn cancel_port_drag(&mut self) -> Vec<Action> {
+        match self.port_drag.take() {
+            Some((b, _)) if b.adjusting() => vec![Action::Cancel],
+            _ => vec![],
+        }
+    }
 }
 
 impl Tool for TypeTool {
@@ -26,10 +96,13 @@ impl Tool for TypeTool {
         }
     }
     fn busy(&self) -> bool {
-        self.press.is_some() || self.selecting
+        self.press.is_some() || self.selecting || self.port_drag.is_some()
     }
     fn edits_on_release(&self) -> bool {
-        self.press.is_some()
+        self.press.is_some() || self.port_drag.is_some()
+    }
+    fn transforming(&self) -> bool {
+        self.port_drag.as_ref().is_some_and(|(b, _)| b.adjusting())
     }
     fn wants_text(&self) -> bool {
         self.editing.is_some()
@@ -41,7 +114,7 @@ impl Tool for TypeTool {
     }
     /// If the original text still exists, a dropped press restores its edit target, caret, and anchor.
     fn drop_press(&mut self, cx: &ToolContext) -> Vec<Action> {
-        let mut out = vec![];
+        let mut out = self.cancel_port_drag();
         if let Some(before) = self.before_press.take() {
             if self.editing != before.editing {
                 out.extend(self.finish(cx));
@@ -65,46 +138,19 @@ impl Tool for TypeTool {
     fn pointer(&mut self, cx: &ToolContext, ev: &PointerEvent) -> Vec<Action> {
         match ev.kind {
             PointerKind::Down => {
-                let before = super::BeforePress {
-                    editing: self.editing,
-                    fresh: self.fresh,
-                    before_new: self.before_new.clone(),
-                    caret: self.caret,
-                    anchor: self.anchor,
-                };
-                if let Some(byte) = self.hit_edited(cx, ev.pos) {
-                    let same = self.clicks.0.is_some_and(|q| (q - ev.pos).hypot() <= cx.tol(4.0));
-                    let n = if same { self.clicks.1 + 1 } else { 1 };
-                    self.clicks = (Some(ev.pos), n);
-                    self.before_press = Some(before);
-                    let out = self.move_to(byte, ev.mods.shift);
-                    self.goal_x = None;
-                    if n >= 3 {
-                        self.select_word_or_para(cx, true);
-                        self.clicks.1 = 0;
-                    } else {
-                        self.selecting = true;
-                    }
-                    return out;
-                }
-                self.clicks = (None, 0);
-                // A press on other type edits it from there, so a drag selects its text at once,
-                // as it does in the type being edited. While the question about its fonts is open,
-                // the press does nothing more, and the edit in progress goes on.
-                if let Some(out) = self.edit_at(cx, ev.pos) {
-                    if self.pending_edit.is_some() {
-                        return out;
-                    }
-                    self.selecting = true;
-                    self.before_press = Some(before);
-                    return out;
-                }
-                self.press = Some((ev.pos, self.snap.press(cx, ev.pos, self.editing.as_slice(), None)));
-                self.held = Some(self.acting(ev.mods));
-                self.drag = None;
-                vec![]
+                self.port_drag = BracketDrag::port(cx, ev).map(|b| (b, *ev));
+                if self.port_drag.is_some() { vec![] } else { self.press_down(cx, ev) }
             }
             PointerKind::Drag => {
+                if let Some((mut b, down)) = self.port_drag.take() {
+                    let moving = b.adjusting();
+                    let drag = b.drag(cx, ev.pos, ev.mods.cmd);
+                    // The typing so far is its own undo step.
+                    let mut out = if !moving && b.adjusting() { self.commit() } else { vec![] };
+                    out.extend(drag);
+                    self.port_drag = Some((b, down));
+                    return out;
+                }
                 if self.selecting {
                     if let Some(id) = self.editing
                         && let Some(t) = self.current(cx)
@@ -120,6 +166,14 @@ impl Tool for TypeTool {
                 vec![]
             }
             PointerKind::Up => {
+                if let Some((b, down)) = self.port_drag.take() {
+                    if b.adjusting() {
+                        return b.finish();
+                    }
+                    let mut out = self.press_down(cx, &down);
+                    out.extend(self.pointer(cx, ev));
+                    return out;
+                }
                 self.before_press = None;
                 if self.selecting {
                     self.selecting = false;
@@ -146,7 +200,8 @@ impl Tool for TypeTool {
     }
     fn text_input(&mut self, cx: &ToolContext, s: &str) -> Vec<Action> {
         let insert_font = self.insert_font.take();
-        if self.editing.is_none() {
+        // Typing waits while a drag moves the type along its path.
+        if self.editing.is_none() || self.transforming() {
             return vec![];
         }
         // An IME commit replaces its marked text (an empty commit just removes it).
@@ -188,13 +243,8 @@ impl Tool for TypeTool {
         if self.preedit.is_some() {
             return vec![];
         }
-        // Escape during a press that would make type cancels it: the release makes none, and type
-        // being edited stays in editing.
-        if key == ToolKey::Escape && self.press.is_some() {
-            (self.press, self.held, self.drag) = (None, None, None);
-            self.before_press = None;
-            self.snap.clear();
-            return vec![];
+        if let Some(out) = self.key_in_press(key) {
+            return out;
         }
         let Some(t) = self.current(cx) else {
             self.edit_none();
@@ -441,7 +491,9 @@ impl Tool for TypeTool {
         self.prev_tool = None;
         self.pending_edit = None;
         self.frames.get_mut().unwrap_or_else(|e| e.into_inner()).clear();
-        self.finish(cx)
+        let mut out = self.cancel_port_drag();
+        out.extend(self.finish(cx));
+        out
     }
     /// OK on the question about type in missing fonts started an edit the next poll begins.
     fn waiting(&self) -> bool {
@@ -600,6 +652,7 @@ impl Tool for TypeTool {
                 }
             }
             "stopEditing" => {
+                self.port_drag = None;
                 self.typing = None;
                 self.preedit = None;
                 self.edit_none();
@@ -745,6 +798,9 @@ impl Tool for TypeTool {
     /// The pointer of the Type tool that a press would act as with the keys held, or, while a
     /// press is held, of the one it acts as ([`TypeTool::acting`]).
     fn cursor(&self, cx: &ToolContext, p: Point, m: Mods) -> Cursor {
+        if self.port_drag.is_some() || (!self.busy() && crate::pathtype::over_port(cx, p)) {
+            return Cursor::PathBracket;
+        }
         let (mode, vertical) = match (self.press, self.held) {
             (Some(_), Some(held)) => held,
             _ => self.acting(m),

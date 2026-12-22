@@ -7,7 +7,8 @@
 //! "To create horizontal text along a path, select the Type tool or the Type On A Path tool […] If
 //! the path is closed, rather than open, you must use the Type On A Path tool", [Create type on a
 //! path](https://web.archive.org/web/20220127090635/https://helpx.adobe.com/illustrator/using/creating-type-path.html)),
-//! Alt or not: type along a closed path stays with Type on a Path.
+//! Alt or not: type along a closed path stays with Type on a Path. Dragging a port of selected type
+//! on a path moves the type along it ([`BracketDrag::port`]).
 //! Area Type / Type on a Path: click a path to turn it into a text frame or a baseline
 //! (`text.createInPath`). Type along a path takes the side of it the pointer is on
 //! ([`side::PathSide`]), and while the pointer hovers, the canvas outlines the path the click would
@@ -43,6 +44,7 @@ use vectorcraft_doc::{NodeId, NodeKind, Quotes, TextKind, TextObject, TextRun, T
 use vectorcraft_text::{FontDb, LayoutSharing, TextLayout, edit};
 
 use crate::guides::DrawSnap;
+use crate::pathtype::BracketDrag;
 use crate::{Action, Cursor, DrawingSelection, HoverTarget, Mods, Overlay, PointerEvent, PointerKind, SurroundingUnit, Tool, ToolContext, ToolKey};
 
 mod missing;
@@ -287,6 +289,9 @@ pub struct TypeTool {
     held: Option<(Mode, bool)>,
     /// Smart Guides for where new type goes.
     snap: DrawSnap,
+    /// A press on a port of selected type on a path, and that press: dragging it moves the type
+    /// along its path, and a release that has not moved is an ordinary click there.
+    port_drag: Option<(BracketDrag, PointerEvent)>,
     /// The press landed in the edited text: dragging selects.
     selecting: bool,
     /// This saves the edit target, caret, and anchor until the press ends.
